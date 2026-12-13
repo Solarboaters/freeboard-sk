@@ -149,7 +149,7 @@ export function currentSample(
 /** Exponential smoothing of the current, on its east and north components so
  * that a set either side of north averages correctly. Time is the data's own
  * (epoch ms), so a playback at a higher rate smooths over the same stretch of
- * the voyage as live data; when it steps back, the smoothing starts afresh.
+ * the voyage as live data. A rewind beyond one smoothing window starts afresh.
  * A smoothed current too weak to tell from instrument error is not returned. */
 export class CurrentSmoother {
   private state: { east: number; north: number; at: number } | null = null;
@@ -168,11 +168,11 @@ export class CurrentSmoother {
     }
     const east = sample.vector.drift * Math.sin(sample.vector.set);
     const north = sample.vector.drift * Math.cos(sample.vector.set);
-    if (!this.state || now < this.state.at) {
+    if (!this.state || now < this.state.at - CURRENT_SMOOTHING_MS) {
       this.state = { east, north, at: now };
-    } else {
-      const k =
-        1 - Math.exp(-Math.max(0, now - this.state.at) / CURRENT_SMOOTHING_MS);
+    } else if (now > this.state.at) {
+      // Late replay messages must not move the clock back and count time twice.
+      const k = 1 - Math.exp(-(now - this.state.at) / CURRENT_SMOOTHING_MS);
       this.state = {
         east: this.state.east + k * (east - this.state.east),
         north: this.state.north + k * (north - this.state.north),

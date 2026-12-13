@@ -285,6 +285,15 @@ describe('CurrentSmoother', () => {
     ).toBeCloseTo(CURRENT_MIN_COMPUTED_DRIFT / 2);
   });
 
+  it('ignores late samples up to one smoothing window and resets beyond it', () => {
+    const s = new CurrentSmoother();
+    s.update(sample(90, 1), NOW);
+    const late = s.update(sample(270, 2), NOW - CURRENT_SMOOTHING_MS);
+    expect(toDeg(late?.set ?? 0)).toBeCloseTo(90);
+    const rewind = s.update(sample(270, 2), NOW - CURRENT_SMOOTHING_MS - 1);
+    expect(toDeg(rewind?.set ?? 0)).toBeCloseTo(270);
+  });
+
   it('starts afresh when time steps back', () => {
     // switching from live to a playback of the past
     const s = new CurrentSmoother();

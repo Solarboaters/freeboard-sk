@@ -70,6 +70,7 @@ describe('SKStreamFacade.refreshSelfCurrent', () => {
       app: { data: { vessels: { self: SKVessel | null } } };
       currentSmoother: CurrentSmoother;
       playbackTime: number | null;
+      parseUpdateMessage: (msg: unknown) => void;
       selfCurrentSignal: ReturnType<typeof signal<CurrentVector | null>>;
       selfCurrent: () => CurrentVector | null;
       refreshSelfCurrent: (v: SKVessel) => void;
@@ -129,6 +130,39 @@ describe('SKStreamFacade.refreshSelfCurrent', () => {
     const facade = facadeFor();
     facade.refreshSelfCurrent(moving({ stw: null, stwUpdatedAt: 0 }));
     expect(facade.selfCurrent()).toBeNull();
+  });
+
+  it('keeps the current steady when a replay update arrives 500 ms out of order', () => {
+    const facade = facadeFor();
+    Object.assign(facade, {
+      aisLifecycle: signal({ updated: [], stale: [], expired: [] }),
+      vesselsUpdate: { next: () => undefined },
+      parseVesselOther: () => undefined,
+      parseVesselSelf(v: SKVessel) {
+        facade.refreshSelfCurrent(v);
+      }
+    });
+    const replay = (timestamp: string, stw: number) => {
+      facade.parseUpdateMessage({
+        action: 'update',
+        playback: true,
+        timestamp,
+        result: {
+          self: moving({ stw }),
+          aisTargets: new Map(),
+          paths: {},
+          aisStatus: { updated: [], stale: [], expired: [] }
+        }
+      });
+      return facade.selfCurrent()?.drift;
+    };
+    expect(replay('2026-06-01T12:00:01.000Z', 2)).toBeCloseTo(1);
+    expect(replay('2026-06-01T12:00:00.500Z', 1)).toBeCloseTo(1);
+    // Count only the second since the last forward update.
+    expect(replay('2026-06-01T12:00:02.000Z', 1)).toBeCloseTo(
+      1 + (1 - Math.exp(-1 / 30)),
+      6
+    );
   });
 
   it('smooths on the playback time in playback', () => {
